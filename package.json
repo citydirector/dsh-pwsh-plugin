@@ -56,10 +56,10 @@
     }
   },
   "engines": {
-    "dsh": ">=0.2.0-rc.2 <0.3.0"
+    "dsh": ">=0.2.0-rc.2 <0.3.0 || >=0.2.3-alpha.0 <0.3.0"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": ">=0.2.0-rc.2 <0.3.0"
+    "@deepseek-ai/dsh": ">=0.2.0-rc.2 <0.3.0 || >=0.2.3-alpha.0 <0.3.0"
   },
   "scripts": {
     "test": "node test/filelarge.mjs && node test/filetoolstest.mjs && node test/recycleapprovaltest.mjs && node test/settingstest.mjs && node test/routingtest.mjs && node test/protocoltest.mjs && node test/lifecycletest.mjs && node test/itest.mjs && node test/plugintest.mjs && node test/denialtest.mjs && node test/metatest.mjs && node test/sshtest.mjs",
@@ -71,8 +71,8 @@
   "devDependencies": {
     "clsx": "2.1.1",
     "immer": "10.1.1",
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "zustand": "4.5.7"
   }
 }

@@ -160,11 +160,13 @@ check('readme-zh-not-a-readme', !README_PATTERN.test('README.zh-CN.md'), 'README
 // 6. 客户端模块注入：宿主只把 dsh.client.inject 里列出的包交给客户端工厂，
 // require 了却没声明，浏览器里就是一句 Cannot find module。
 const clientSource = readFileSync(join(ROOT, 'client/index.js'), 'utf8')
-const clientRequires = [...clientSource.matchAll(/require\('(@deepseek-ai\/[^']+)'\)/gu)].map((match) => match[1])
+// `<pkg>/client` 是 0.2.3-alpha.2 起推荐的写法，模块表里它是包根的别名，inject 仍写包名。
+const clientRequires = [...clientSource.matchAll(/require\('(@deepseek-ai\/[^']+)'\)/gu)].map((match) => match[1].replace(/\/client$/u, ''))
 const clientInject = manifest.dsh?.client?.inject
 const injectIsArray = Array.isArray(clientInject) && clientInject.every((name) => typeof name === 'string')
 check('client-inject-is-array', injectIsArray, JSON.stringify(clientInject ?? null))
 check('client-inject-declares-primitives', injectIsArray && clientInject.includes('@deepseek-ai/dsh-client-ui-primitives'), JSON.stringify(clientInject ?? null))
+check('client-requires-primitives-client-subpath', clientSource.includes("require('@deepseek-ai/dsh-client-ui-primitives/client')"), 'client/index.js 应 require `@deepseek-ai/dsh-client-ui-primitives/client`')
 check('client-inject-covers-requires', clientRequires.length > 0 && clientRequires.every((name) => injectIsArray && clientInject.includes(name)), clientRequires.join(',') + ' ⊆ ' + JSON.stringify(clientInject ?? null))
 
 function statSafe(file) {

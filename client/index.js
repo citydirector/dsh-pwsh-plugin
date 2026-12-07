@@ -2,7 +2,7 @@ window.__ModuleLoader__.load({
   id: 'dsh-pwsh-plugin',
   factory: (require) => {
     const React = require('react')
-    const { SettingsForm, SettingsFormModel, Switch, Button, settingsNumberField, settingsTextField } = require('@deepseek-ai/dsh-client-ui-primitives')
+    const { SettingsForm, SettingsFormModel, Switch, Button, settingsNumberField, settingsTextField } = require('@deepseek-ai/dsh-client-ui-primitives/client')
     const h = React.createElement
     const NS = 'pwsh-run'
     const FIELD = 'enforcePwshRun'
