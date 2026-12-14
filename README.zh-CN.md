@@ -18,7 +18,7 @@
 
 ## 安装
 
-需要 **PowerShell 7**，以及支持设置服务和工具守卫的兼容 **DSH 0.2.x**。Windows 的 Bash 功能还需要 WSL。
+需要 **PowerShell 7**，以及支持设置服务和工具守卫的兼容 **DSH 0.2.x 或 0.3.x**。Windows 的 Bash 功能还需要 WSL。
 
 已在桌面版 **DSH 0.2.2-rc.3** 上核验。本 bundle 不注册任何 HTTP、WebSocket 或静态路由，宿主的准入与对端认证契约不适用。客户端使用 `settings.section` 与 `plugins.row.config` 两个槽位，另有一个 SSH 会话的 `conversation.view` 标签页：它读会话投影、按钮走宿主的 `remote.commands` 通道，同样不注册自己的路由；并在 `dsh.client.inject` 中声明 `@deepseek-ai/dsh-client-ui-settings` 与 `@deepseek-ai/dsh-client-ui-primitives`。
 
