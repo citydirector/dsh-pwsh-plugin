@@ -124,7 +124,9 @@ await check('settings-page-exposes-switch-and-clear', async () => {
   const find = (node, test) => node === null || typeof node !== 'object' ? undefined : test(node) ? node : (node.children ?? []).flat(Infinity).map((child) => find(child, test)).find(Boolean)
   const page = section.component({ view: 'page', usePwshSettings: (selector) => selector(state), ...injected })
   assert(find(page, (n) => n.type === 'Switch' && n.props['data-setting'] === 'recycleApproval'), 'the session approval switch renders')
-  assert(find(page, (n) => n.type === 'Button' && n.props['data-action'] === 'clear-recycle-approvals'), 'the clear button renders')
+  // 清除按钮是插件自绘的 PlainButton，不再使用宿主 Button（宿主按钮字号写死）
+  assert(find(page, (n) => typeof n.type === 'function' && n.type.name === 'PlainButton' && n.props['data-action'] === 'clear-recycle-approvals' && n.props.disabled === false), 'the clear button renders')
+  assert(find(page, (n) => n.type === 'Button') === undefined, 'the page no longer uses the Host Button')
   // 清除按钮：直接写 epoch+1，带上快照的 revision
   assert.equal(await injected.clearRecycleApprovals(), true)
   assert.deepEqual(mutations, [{ ops: [{ op: 'set', path: ['recycleApprovalEpoch'], value: 3 }], revision: 7 }])

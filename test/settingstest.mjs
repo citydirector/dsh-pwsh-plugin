@@ -237,6 +237,17 @@ try {
       assert(html.includes('font-size:var(--dsh-content-font-size-secondary, 13px)'))
     }
   })
+  check('pages-use-own-buttons-without-fixed-font-sizes', () => {
+    const source = readFileSync(new URL('../client/index.js', import.meta.url), 'utf8')
+    assert(!/SettingsValueField|\bTag\b/.test(source), 'no Host value field or tag')
+    assert(!/h\(Button\b/.test(source) && !/\bButton,/.test(source), 'no Host Button')
+    assert(!/fontSize:\s*['"]?\d+(px)?\b/.test(source) && !/font-size:\s*\d+px/.test(source), 'no fixed pixel font size in source')
+    for (const html of renderPages()) {
+      assert(html.includes('dsh-pwsh-plugin-btn') && html.includes('type="button"'), 'own buttons render')
+      assert(html.includes('.dsh-pwsh-plugin-btn{') && html.includes('font-size:var(--dsh-content-font-size-secondary, 13px)'))
+      assert(!/font-size:\d+px/.test(html))
+    }
+  })
   check('language-change-switches-entries-and-page-text', () => {
     doc.documentElement.lang = 'en-US'; observerCallback()
     assert.equal(section().options.label, 'pwsh settings')

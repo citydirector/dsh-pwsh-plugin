@@ -2,7 +2,7 @@ window.__ModuleLoader__.load({
   id: 'dsh-pwsh-plugin',
   factory: (require) => {
     const React = require('react')
-    const { SettingsForm, SettingsFormModel, Switch, Button, settingsNumberField, settingsTextField } = require('@deepseek-ai/dsh-client-ui-primitives/client')
+    const { SettingsForm, SettingsFormModel, Switch, settingsNumberField, settingsTextField } = require('@deepseek-ai/dsh-client-ui-primitives/client')
     const h = React.createElement
     const NS = 'pwsh-run'
     const FIELD = 'enforcePwshRun'
@@ -42,6 +42,15 @@ window.__ModuleLoader__.load({
       title: 'calc(var(--dsh-content-font-size, 14px) + 1px)',
       code: 'var(--dsh-code-font-size, 12px)',
     }
+    // 按钮自绘：宿主 Button 的字号写死，不随对话字号变化。颜色只用 --dsw-alias-* 变量并带系统色兜底，深浅主题都可读。
+    const BTN_CLASS = 'dsh-pwsh-plugin-btn'
+    const BTN_CSS = [
+      '.' + BTN_CLASS + '{font:inherit;font-size:' + F.small + ';line-height:1.4;padding:2px 10px;border-radius:6px;cursor:pointer;',
+      'color:var(--dsw-alias-label-primary, CanvasText);background:transparent;border:1px solid var(--dsw-alias-border-l2, color-mix(in srgb, CanvasText 20%, transparent))}',
+      '.' + BTN_CLASS + ':hover:not(:disabled){background:var(--dsw-alias-bg-layer-3, color-mix(in srgb, CanvasText 8%, transparent))}',
+      '.' + BTN_CLASS + ':focus-visible{outline:2px solid var(--dsw-alias-link, LinkText);outline-offset:1px}',
+      '.' + BTN_CLASS + ':disabled{opacity:.5;cursor:not-allowed}',
+    ].join('')
     const isZh = () => (document.documentElement.lang || navigator.language || 'en').toLowerCase().startsWith('zh')
     const MORE = { zh: '说明与建议', en: 'Details and advice' }
     // 说明按 tree 命令的样子分层：节点是字符串（叶子）或 [标题, 子节点]。
@@ -236,6 +245,11 @@ window.__ModuleLoader__.load({
       status: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, fontSize: F.small, opacity: 0.65 },
       reset: { marginLeft: 'auto' },
     }
+    // 与宿主 Button 的用法对齐：style、disabled、onClick、data-* 原样透传，默认 type=button 以免触发表单提交。
+    function PlainButton(props) {
+      const { className, ...rest } = props
+      return h('button', { type: 'button', ...rest, className: className ? BTN_CLASS + ' ' + className : BTN_CLASS })
+    }
     function helpTree(nodes, key) {
       return h('ul', { className: TREE_CLASS },
         ...nodes.map((n, i) => typeof n === 'string'
@@ -261,7 +275,7 @@ window.__ModuleLoader__.load({
       const [cleared, setCleared] = React.useState(undefined)
       const clearApprovals = () => { setCleared(undefined); Promise.resolve(props.clearRecycleApprovals()).then((ok) => setCleared(ok === true), () => setCleared(false)) }
       return h('div', { style: style.page, 'data-pwsh-settings': '' },
-        h('style', { key: 'tree-css' }, TREE_CSS),
+        h('style', { key: 'tree-css' }, TREE_CSS + BTN_CSS),
         h('header', null, h('h2', { style: style.title }, t.title), h('p', { style: style.intro }, t.intro)),
         h(SettingsForm, { labels: t.form, state, onSave: props.save, onDiscard: props.discard },
           h('section', { style: style.section },
@@ -271,20 +285,20 @@ window.__ModuleLoader__.load({
             h('div', { style: style.status, role: 'status' },
               h('span', null, state.accepted ? t.on : t.off),
               state.dirty ? h('span', null, t.pending) : null,
-              state.field.overridden ? h(Button, { style: style.reset, variant: 'ghost', size: 'sm', disabled, onClick: () => props.resetField(FIELD) }, t.inherited) : null),
+              state.field.overridden ? h(PlainButton, { style: style.reset, disabled, onClick: () => props.resetField(FIELD) }, t.inherited) : null),
             h('h3', { style: style.group }, t.removal),
             item(t.removalLabel, hintOf('enforceFileRemoval', state.removalField.text === 'true'),
               h(Switch, { label: t.removalLabel, checked: state.removalField.text === 'true', disabled, onChange: (value) => props.edit(REMOVE, value ? 'true' : 'false') }), 'enforceFileRemoval'),
             h('div', { style: style.status, role: 'status' },
               h('span', null, state.removalAccepted ? t.on : t.off),
-              state.removalField.overridden ? h(Button, { style: style.reset, variant: 'ghost', size: 'sm', disabled, onClick: () => props.resetField(REMOVE) }, t.inherited) : null),
+              state.removalField.overridden ? h(PlainButton, { style: style.reset, disabled, onClick: () => props.resetField(REMOVE) }, t.inherited) : null),
             item(t.recycleLabel, hintOf('recycleApproval', state.recycleField.text === 'session'),
               h(Switch, { label: t.recycleLabel, checked: state.recycleField.text === 'session', disabled, 'data-setting': RECYCLE, onChange: (value) => props.edit(RECYCLE, value ? 'session' : 'always') }), 'recycleApproval'),
             h('div', { style: style.status, role: 'status' },
               h('span', null, state.recycleAccepted ? t.on : t.off),
               cleared === true ? h('span', null, t.recycleCleared) : cleared === false ? h('span', null, t.recycleClearFailed) : null,
-              h(Button, { style: style.reset, variant: 'ghost', size: 'sm', disabled: !state.writable, 'data-action': 'clear-recycle-approvals', onClick: clearApprovals }, t.recycleClear),
-              state.recycleField.overridden ? h(Button, { variant: 'ghost', size: 'sm', disabled, onClick: () => props.resetField(RECYCLE) }, t.inherited) : null))))
+              h(PlainButton, { style: style.reset, disabled: !state.writable, 'data-action': 'clear-recycle-approvals', onClick: clearApprovals }, t.recycleClear),
+              state.recycleField.overridden ? h(PlainButton, { disabled, onClick: () => props.resetField(RECYCLE) }, t.inherited) : null))))
     }
 
     // ---- SSH 会话标签页（对话上方，和 轨迹 / 上下文 / 费用 并列）----
@@ -318,6 +332,7 @@ window.__ModuleLoader__.load({
       const live = rows.some((r) => r.state !== 'dead')
       const cell = { padding: '4px 8px', borderBottom: '1px solid var(--border, rgba(127,127,127,.2))', whiteSpace: 'nowrap' }
       return h('div', { style: { padding: 12, overflow: 'auto' } },
+        h('style', { key: 'btn-css' }, BTN_CSS),
         error ? h('p', { style: { color: 'var(--danger, #c33)' } }, error) : null,
         h('table', { style: { borderCollapse: 'collapse', width: '100%', fontSize: F.small } },
           h('thead', null, h('tr', null, [t.host, t.id, t.state, t.cwd, t.active, t.left, ''].map((label, i) => h('th', { key: i, style: { ...cell, textAlign: 'left' } }, label)))),
@@ -334,9 +349,9 @@ window.__ModuleLoader__.load({
               h('td', { style: { ...cell, maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis' }, title: r.cwd }, r.cwd ?? ''),
               h('td', { style: cell }, r.lastActivity ? clockText(now - r.lastActivity) : ''),
               h('td', { style: cell }, left),
-              h('td', { style: cell }, dead ? null : h(Button, { variant: 'ghost', size: 'sm', onClick: () => run('/ssh kill ' + r.sessionId) }, t.end)))
+              h('td', { style: cell }, dead ? null : h(PlainButton, { onClick: () => run('/ssh kill ' + r.sessionId) }, t.end)))
           }))),
-        live ? h('div', { style: { marginTop: 8 } }, h(Button, { variant: 'ghost', size: 'sm', onClick: () => run('/ssh kill-all') }, t.endAll)) : null)
+        live ? h('div', { style: { marginTop: 8 } }, h(PlainButton, { onClick: () => run('/ssh kill-all') }, t.endAll)) : null)
     }
     async function runSshCommand(remote, sessionId, line) {
       if (remote === undefined) return 'the command remote is not mounted in this client'
@@ -490,7 +505,7 @@ window.__ModuleLoader__.load({
         field(name).invalid ? h('p', { style: { ...style.note, color: 'var(--danger, #c33)' } }, invalid) : null,
         helpDetails('ssh.' + name))
       return h('div', { style: style.page, 'data-ssh-settings': '' },
-        h('style', { key: 'tree-css' }, TREE_CSS),
+        h('style', { key: 'tree-css' }, TREE_CSS + BTN_CSS),
         h('header', null, h('h2', { style: style.title }, t.title), h('p', { style: style.intro }, t.intro)),
         h(SettingsForm, { labels: t.form, state, onSave: props.save, onDiscard: props.discard },
           h('section', { style: style.section },
@@ -500,7 +515,7 @@ window.__ModuleLoader__.load({
             h('div', { style: style.status, role: 'status' },
               h('span', null, state.enabled ? t.on : t.off),
               state.dirty ? h('span', null, t.pending) : null,
-              state.dirty ? h(Button, { style: style.reset, variant: 'ghost', size: 'sm', disabled, onClick: () => SSH_FIELDS.forEach((name) => props.resetField(name)) }, t.resetAll) : null),
+              state.dirty ? h(PlainButton, { style: style.reset, disabled, onClick: () => SSH_FIELDS.forEach((name) => props.resetField(name)) }, t.resetAll) : null),
             number('idleMinutes', t.idleMinutes),
             number('hardCapHours', t.hardCapHours),
             number('globalMax', t.globalMax),
@@ -510,7 +525,7 @@ window.__ModuleLoader__.load({
               h('summary', { style: { cursor: 'pointer' } }, t.hostsExample),
               h('pre', { style: codeStyle }, SSH_HOSTS_EXAMPLE),
               h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-                h(Button, { variant: 'ghost', size: 'sm', disabled: disabled || !hostsEmpty, 'data-action': 'fill-ssh-hosts-example', onClick: () => props.edit('hosts', SSH_HOSTS_EXAMPLE) }, t.hostsFill),
+                h(PlainButton, { disabled: disabled || !hostsEmpty, 'data-action': 'fill-ssh-hosts-example', onClick: () => props.edit('hosts', SSH_HOSTS_EXAMPLE) }, t.hostsFill),
                 h('span', null, t.hostsFillHint)),
               h('ul', { style: { margin: 0, paddingLeft: 18 } },
                 ...t.hostsFields.map(([key, text]) => h('li', { key }, h('code', null, key), ' — ', text))),
