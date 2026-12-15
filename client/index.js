@@ -13,52 +13,246 @@ window.__ModuleLoader__.load({
       zh: {
         title: 'pwsh 设置', group: '工具路由', label: '强制使用 pwsh_run',
         removal: '删除确认', removalLabel: '删除前先确认范围',
-        removalHint: '识别到常见的 PowerShell 或 bash 删除命令时，先拦下原脚本，引导模型通过 file_remove 查看固定清单后再确认回收。',
-        removalLimit: '这是脚本入口检查，无法覆盖任意子程序。工具登记的临时目录可通过 file_temp 清理；已有异常目录不会自动改权限。回收站需要额外权限时，仍由宿主审批。',
         recycleLabel: '会话内一次授权持续有效',
-        recycleHint: '开启后，回收需要宿主批准时，同一会话、同一工作目录、同一沙箱策略下只问一次，之后的回收直接放行；批准弹窗会写明这一点。范围清单每次仍要确认。会话结束、关掉此开关或点「清除」都会作废已有授权。子会话不继承。',
         recycleClear: '清除会话内授权', recycleCleared: '已清除，下次回收会重新询问。', recycleClearFailed: '清除失败，请刷新配置后重试。',
-        recycleCommand: '对话里也可以用 /recycle-approval status | revoke | revoke-all。',
         summary: '管理 PowerShell 路由与删除确认。',
         intro: '统一管理当前 profile 的 PowerShell 调用与文件删除确认。',
-        hint: '开启后，普通 pwsh 调用会在执行前被拒绝。短命令可用 pwsh_run 的 mode=isolated，每次独立运行，超时也不会清空已有常驻状态。关闭此开关可恢复普通原生调用。',
-        scope: '对当前 profile 的所有预设和会话生效。保存后立即应用，正在运行的 pwsh_run 任务和常驻状态会保留。',
-        exceptions: '只读会话、明确的后台任务和需要宿主审批的有效提权请求，仍可使用原生 pwsh。',
         on: '已开启', off: '已关闭', pending: '有尚未保存的修改', inherited: '恢复配置默认值',
         form: { unavailable: '配置暂不可用，请确认插件已在当前主机加载。', readOnly: '当前部署的配置只读，无法保存修改。', saveFailed: '保存失败，请刷新配置后重试。', save: '保存', saving: '保存中…' },
       },
       en: {
         title: 'pwsh settings', group: 'Tool routing', label: 'Require pwsh_run',
         removal: 'Deletion confirmation', removalLabel: 'Review targets before deletion',
-        removalHint: 'Block common PowerShell and bash deletion commands and direct the model to review a fixed file_remove plan before recycling.',
-        removalLimit: 'An entry check cannot inspect arbitrary child programs. Registered scratch directories can use file_temp cleanup; existing ACLs are never repaired automatically. Recycling that needs wider access still requires Host approval.',
         recycleLabel: 'Keep one approval for the session',
-        recycleHint: 'When on, recycling that needs Host approval asks once per session, working directory and sandbox policy, then later recycling proceeds; the approval prompt says so. The target inventory is still reviewed every time. Ending the session, turning this off or pressing Clear revokes existing approvals. Child sessions do not inherit them.',
         recycleClear: 'Clear session approvals', recycleCleared: 'Cleared. The next recycling asks again.', recycleClearFailed: 'Not cleared. Refresh the configuration and try again.',
-        recycleCommand: 'In a conversation you can also use /recycle-approval status | revoke | revoke-all.',
         summary: 'Manage PowerShell routing and deletion confirmation.',
         intro: 'Manage PowerShell routing and file removal for the current profile.',
-        hint: 'When enabled, ordinary pwsh calls are blocked. Short commands can use pwsh_run with mode=isolated: each runs independently and a timeout preserves existing persistent state. Disable this switch to restore ordinary native calls.',
-        scope: 'Applies to every preset and session in this profile. Saving takes effect immediately and preserves running pwsh_run tasks and session state.',
-        exceptions: 'Read-only sessions, explicit background jobs, and valid elevation requests that require Host approval retain native pwsh.',
         on: 'Enabled', off: 'Disabled', pending: 'Unsaved changes', inherited: 'Restore configuration default',
         form: { unavailable: 'Configuration unavailable. Check that the plugin is loaded on this Host.', readOnly: 'Configuration is read-only in this deployment.', saveFailed: 'Not saved. Refresh the configuration and try again.', save: 'Save', saving: 'Saving…' },
       },
     }
     const copy = () => (document.documentElement.lang || navigator.language || 'en').toLowerCase().startsWith('zh') ? COPY.zh : COPY.en
+    // ---- 字号、树形说明、语言 ----
+    // 字号跟随宿主「对话字号」：宿主在 <body> 上设置 --dsh-content-font-size，并派生次级字号和代码字号。
+    // 回退值就是宿主默认值。只有本插件自己画的文字用这些变量，宿主控件保持原样。
+    const F = {
+      body: 'var(--dsh-content-font-size, 14px)',
+      small: 'var(--dsh-content-font-size-secondary, 13px)',
+      tiny: 'calc(var(--dsh-content-font-size-secondary, 13px) - 1px)',
+      title: 'calc(var(--dsh-content-font-size, 14px) + 1px)',
+      code: 'var(--dsh-code-font-size, 12px)',
+    }
+    const isZh = () => (document.documentElement.lang || navigator.language || 'en').toLowerCase().startsWith('zh')
+    const MORE = { zh: '说明与建议', en: 'Details and advice' }
+    // 说明按 tree 命令的样子分层：节点是字符串（叶子）或 [标题, 子节点]。
+    // 竖线和横线是伪元素，写不进行内样式，所以用一个随页面渲染的 <style>，类名带插件前缀以免和别的插件冲突。
+    const TREE_CLASS = 'dsh-pwsh-plugin-tree'
+    const TREE_BORDER = 'var(--border, rgba(127,127,127,.4))'
+    const TREE_CSS = [
+      '.' + TREE_CLASS + '{list-style:none;margin:6px 0 2px;padding:0;line-height:1.6}',
+      '.' + TREE_CLASS + ' .' + TREE_CLASS + '{margin:0}',
+      '.' + TREE_CLASS + ' li{position:relative;padding-left:1.3em}',
+      '.' + TREE_CLASS + ' li::before{content:"";position:absolute;left:.35em;top:0;bottom:0;border-left:1px solid ' + TREE_BORDER + '}',
+      '.' + TREE_CLASS + ' li:last-child::before{bottom:auto;height:.8em}',
+      '.' + TREE_CLASS + ' li::after{content:"";position:absolute;left:.35em;top:.8em;width:.65em;border-top:1px solid ' + TREE_BORDER + '}',
+      '.' + TREE_CLASS + ' [data-branch]{font-weight:600}',
+    ].join('')
+    const HELP = {
+      enforcePwshRun: {
+        zh: [
+          ['作用', ['开启后，普通 pwsh 调用会在执行前被拒绝，改用 pwsh_run。', '短命令可用 pwsh_run 的 mode=isolated，每次独立运行，超时也不会清空已有常驻状态。']],
+          ['取值', ['开启：拒绝普通原生 pwsh 调用。', '关闭（默认）：恢复普通原生调用。']],
+          ['关联', ['对当前 profile 的所有预设和会话生效。', '保存后立即应用，正在运行的 pwsh_run 任务和常驻状态会保留。']],
+          ['例外', ['只读会话、明确的后台任务和需要宿主审批的有效提权请求，仍可使用原生 pwsh。']],
+          ['建议', ['短命令用 mode=isolated；需要原生调用时关闭此开关。']],
+        ],
+        en: [
+          ['What it does', ['When enabled, ordinary pwsh calls are blocked and pwsh_run is used instead.', 'Short commands can use pwsh_run with mode=isolated: each runs independently and a timeout preserves existing persistent state.']],
+          ['Values', ['On: ordinary native pwsh calls are refused.', 'Off (default): ordinary native calls are restored.']],
+          ['Related', ['Applies to every preset and session in this profile.', 'Saving takes effect immediately and preserves running pwsh_run tasks and session state.']],
+          ['Not affected', ['Read-only sessions, explicit background jobs, and valid elevation requests that require Host approval retain native pwsh.']],
+          ['Advice', ['Use mode=isolated for short commands; turn this off when you need native calls.']],
+        ],
+      },
+      enforceFileRemoval: {
+        zh: [
+          ['作用', ['识别到常见的 PowerShell 或 bash 删除命令时，先拦下原脚本，引导模型通过 file_remove 查看固定清单后再确认回收。']],
+          ['取值', ['开启：拦截 pwsh、pwsh_run、bash 中的删除命令。', '关闭（默认）：不拦截。']],
+          ['关联', ['工具登记的临时目录可通过 file_temp 清理。', '回收站需要额外权限时，仍由宿主审批。']],
+          ['例外', ['这是脚本入口检查，无法覆盖任意子程序。', '已有异常目录不会自动改权限。']],
+          ['建议', ['删除时先用 file_remove 的 plan 看清单，再用 planId 执行。']],
+        ],
+        en: [
+          ['What it does', ['Block common PowerShell and bash deletion commands and direct the model to review a fixed file_remove plan before recycling.']],
+          ['Values', ['On: deletion commands in pwsh, pwsh_run and bash are blocked.', 'Off (default): nothing is blocked.']],
+          ['Related', ['Registered scratch directories can use file_temp cleanup.', 'Recycling that needs wider access still requires Host approval.']],
+          ['Not affected', ['An entry check cannot inspect arbitrary child programs.', 'Existing ACLs are never repaired automatically.']],
+          ['Advice', ['Run file_remove with action=plan, review the inventory, then execute with the planId.']],
+        ],
+      },
+      recycleApproval: {
+        zh: [
+          ['作用', ['回收需要宿主批准时，同一会话、同一工作目录、同一沙箱策略下只问一次，之后的回收直接放行；批准弹窗会写明这一点。']],
+          ['取值', ['开启：会话内只批准一次。', '关闭（默认）：每次都问。']],
+          ['关联', ['范围清单每次仍要确认。', '会话结束、关掉此开关或点「清除」都会作废已有授权。', '对话里也可以用 /recycle-approval status | revoke | revoke-all。']],
+          ['例外', ['子会话不继承已有授权。']],
+          ['建议', ['不再需要放行时，点「清除会话内授权」或关掉此开关。']],
+        ],
+        en: [
+          ['What it does', ['Recycling that needs Host approval asks once per session, working directory and sandbox policy, then later recycling proceeds; the approval prompt says so.']],
+          ['Values', ['On: one approval per session.', 'Off (default): every recycling asks.']],
+          ['Related', ['The target inventory is still reviewed every time.', 'Ending the session, turning this off or pressing Clear revokes existing approvals.', 'In a conversation you can also use /recycle-approval status | revoke | revoke-all.']],
+          ['Not affected', ['Child sessions do not inherit approvals.']],
+          ['Advice', ['When you no longer want recycling to proceed, press Clear or turn this off.']],
+        ],
+      },
+      'ssh.enabled': {
+        zh: [
+          ['作用', ['关闭后拒绝新建会话；已经开着的会话进入 draining，跑完当前命令后关闭。']],
+          ['取值', ['启用（默认）：可以新建 SSH 会话。', '关闭：拒绝新建会话。']],
+          ['关联', ['对当前 profile 的全部预设与会话生效。', '如果插件管理里把 ssh 行停用了，这一页没有可写的配置。']],
+          ['建议', ['需要停用 SSH 时关闭此开关；已开的会话会在当前命令跑完后自行关闭。']],
+        ],
+        en: [
+          ['What it does', ['Turning this off refuses new sessions; open ones drain and close after the running command.']],
+          ['Values', ['Enabled (default): new SSH sessions can be opened.', 'Disabled: new sessions are refused.']],
+          ['Related', ['Applies to every preset and session in this profile.', 'If the ssh row is disabled in plugin management, this page has nothing writable.']],
+          ['Advice', ['Turn this off to stop using SSH; open sessions close by themselves after the running command.']],
+        ],
+      },
+      'ssh.idleMinutes': {
+        zh: [
+          ['作用', ['空闲会话超过这个分钟数就被关闭。', '空闲只由 ssh_exec 计时。']],
+          ['取值', ['0：关闭空闲超时。', '默认 30。']],
+          ['关联', ['把限额改小要 5 分钟宽限才生效。']],
+          ['例外', ['只有空闲状态的会话会被关闭，正在运行命令的不会。']],
+          ['建议', ['改小限额有 5 分钟宽限，改动不会立刻关掉正在用的会话。']],
+        ],
+        en: [
+          ['What it does', ['An idle session is closed after this many minutes.', 'Only ssh_exec counts as activity.']],
+          ['Values', ['0: disables the idle timeout.', 'Default 30.']],
+          ['Related', ['Shrinking the limit takes effect after a 5 minute grace period.']],
+          ['Not affected', ['Only idle sessions are closed, not ones running a command.']],
+          ['Advice', ['Because of the grace period, lowering the limit does not close a session in use right away.']],
+        ],
+      },
+      'ssh.hardCapHours': {
+        zh: [
+          ['作用', ['会话从打开起超过这个小时数就被关闭。']],
+          ['取值', ['1–168，默认 24。']],
+          ['关联', ['把限额改小要 5 分钟宽限才生效。', '剩余不到 10 分钟时，SSH 标签页的「剩余」列显示倒计时。']],
+          ['建议', ['改小限额有 5 分钟宽限，改动不会立刻关掉正在用的会话。']],
+        ],
+        en: [
+          ['What it does', ['A session is closed once it has been open for this many hours.']],
+          ['Values', ['1–168, default 24.']],
+          ['Related', ['Shrinking the limit takes effect after a 5 minute grace period.', 'With under 10 minutes left, the Left column of the SSH tab shows a countdown.']],
+          ['Advice', ['Because of the grace period, lowering the limit does not close a session in use right away.']],
+        ],
+      },
+      'ssh.globalMax': {
+        zh: [
+          ['作用', ['同时存在的 SSH 会话总数上限；达到后新建会被拒绝，提示用 ssh_kill 关闭一个。']],
+          ['取值', ['1–64，默认 8。']],
+          ['关联', ['每台主机的并发数在主机清单里用 maxSessions 单独限制（1–64，默认 4）。']],
+          ['建议', ['达到上限时，在 SSH 标签页结束不用的会话。']],
+        ],
+        en: [
+          ['What it does', ['Total number of SSH sessions alive at once; when reached, opening another is refused and asks to close one with ssh_kill.']],
+          ['Values', ['1–64, default 8.']],
+          ['Related', ['Each host has its own limit, maxSessions in the host list (1–64, default 4).']],
+          ['Advice', ['When the limit is reached, end unused sessions in the SSH tab.']],
+        ],
+      },
+      'ssh.hosts': {
+        zh: [
+          ['作用', ['每台主机一项。name 是模型点名用的别名，address 写 user@host 或 host；省略 user 时用本机登录名。', '清单外的主机一律拒绝。']],
+          ['取值', ['JSON 数组，也接受别名映射的简写。', '字段说明和常见认证写法见下方「完整示例与字段说明」。']],
+          ['建议', ['保存前对照示例改成自己的主机；格式不对时保存会被拦下。']],
+        ],
+        en: [
+          ['What it does', ['One entry per host. name is the alias the model uses; address is user@host or host, and without a user the local login name is used.', 'Hosts not in the list are refused.']],
+          ['Values', ['A JSON array; the short alias map is accepted too.', 'Field reference and common authentication forms are in the full example below.']],
+          ['Advice', ['Adapt the example to your own hosts before saving; an invalid list blocks the save.']],
+        ],
+      },
+      'ssh.approvalListInvert': {
+        zh: [
+          ['作用', ['决定审批名单的含义：是「要审批」的主机，还是「免审批」的主机。']],
+          ['取值', ['关闭（默认）：名单内的主机要审批。', '开启：名单内的主机免审批，名单外的要审批。']],
+          ['关联', ['审批发生在 ssh_open 与每条 ssh_exec。']],
+          ['建议', ['名单留空时：关闭状态全部放行，开启状态全部要批准。']],
+        ],
+        en: [
+          ['What it does', ['Decides what the approval list means: hosts that need approval, or hosts that skip it.']],
+          ['Values', ['Off (default): listed hosts need approval.', 'On: listed hosts skip approval, every other host needs it.']],
+          ['Related', ['Approval is asked on ssh_open and on every ssh_exec.']],
+          ['Advice', ['With an empty list: off gates nothing, on gates everything.']],
+        ],
+      },
+      'ssh.approvalList': {
+        zh: [
+          ['作用', ['按名单决定哪些主机在 ssh_open 与每条 ssh_exec 时需要人工批准。']],
+          ['取值', ['每行一条：IP、CIDR、主机名或 *.example.com，# 之后是注释。']],
+          ['关联', ['名单的含义由「反转审批名单」决定。']],
+          ['建议', ['留空时的行为取决于反转开关，见上方提示。']],
+        ],
+        en: [
+          ['What it does', ['Decides which hosts need manual approval on ssh_open and every ssh_exec.']],
+          ['Values', ['One per line: IP, CIDR, host name or *.example.com; # starts a comment.']],
+          ['Related', ['What the list means is set by Invert the approval list.']],
+          ['Advice', ['An empty list behaves according to the invert switch; see the hint above.']],
+        ],
+      },
+    }
+    // 一行提示：说当前取值的效果。键对应 HELP；值是 [中文, 英文]。
+    const HINTS = {
+      enforcePwshRun: { true: ['已开启：普通 pwsh 调用会在执行前被拒绝，请用 pwsh_run。', 'On: ordinary pwsh calls are blocked; use pwsh_run.'], false: ['已关闭：普通原生 pwsh 调用可用。', 'Off: ordinary native pwsh calls work.'] },
+      enforceFileRemoval: { true: ['已开启：识别到删除命令时先拦下，改走 file_remove 确认范围。', 'On: deletion commands are blocked; review the target with file_remove.'], false: ['已关闭：删除命令不拦截。', 'Off: deletion commands are not blocked.'] },
+      recycleApproval: { true: ['已开启：同一会话、目录、沙箱策略下，回收只需批准一次。', 'On: recycling is approved once per session, directory and sandbox policy.'], false: ['已关闭：需要宿主批准的回收每次都会询问。', 'Off: recycling that needs Host approval asks every time.'] },
+      'ssh.enabled': { true: ['已启用：可以新建 SSH 会话。', 'On: new SSH sessions can be opened.'], false: ['已关闭：拒绝新建会话，已开的会话跑完当前命令后关闭。', 'Off: new sessions are refused; open ones close after the running command.'] },
+    }
+    const hintOf = (key, on) => HINTS[key][String(on)][isZh() ? 0 : 1]
+    const numberHint = (name, text) => {
+      const zh = isZh()
+      const n = /^\d+$/.test(text.trim()) ? text.trim() : undefined
+      if (name === 'idleMinutes') return n === undefined ? (zh ? '空闲超过设定分钟数的会话会被关闭；0 为不限。' : 'Idle sessions are closed after this many minutes; 0 disables.') : n === '0' ? (zh ? '已关闭空闲超时。' : 'Idle timeout is disabled.') : (zh ? '空闲 ' + n + ' 分钟后关闭会话。' : 'Idle sessions close after ' + n + ' minutes.')
+      if (name === 'hardCapHours') return n === undefined ? (zh ? '会话打开超过设定小时数就被关闭。' : 'A session closes after being open this many hours.') : (zh ? '会话打开 ' + n + ' 小时后被关闭。' : 'Sessions close after ' + n + ' hours.')
+      return n === undefined ? (zh ? '同时存在的 SSH 会话总数上限。' : 'Total SSH sessions allowed at once.') : (zh ? '最多同时开 ' + n + ' 个 SSH 会话。' : 'At most ' + n + ' SSH sessions at once.')
+    }
+    const hostsLine = () => isZh() ? '每台主机一项；清单外的主机一律拒绝。' : 'One entry per host; hosts not in the list are refused.'
     const style = {
       page: { display: 'grid', gap: 24, width: '100%', maxWidth: 680, padding: '8px 0' },
-      title: { margin: 0, fontSize: 21, fontWeight: 600, lineHeight: 1.4 },
-      intro: { margin: '8px 0 0', fontSize: 13, opacity: 0.65, lineHeight: 1.65 },
+      title: { margin: 0, fontSize: 'calc(' + F.body + ' + 7px)', fontWeight: 600, lineHeight: 1.4 },
+      intro: { margin: '8px 0 0', fontSize: F.small, opacity: 0.65, lineHeight: 1.65 },
       section: { display: 'grid', gap: 16 },
-      group: { margin: 0, fontSize: 12, fontWeight: 600, opacity: 0.65 },
+      group: { margin: 0, fontSize: F.title, fontWeight: 600, opacity: 0.65 },
       row: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 24 },
       field: { display: 'grid', gap: 6 },
-      label: { fontSize: 14, fontWeight: 500 },
-      note: { margin: 0, fontSize: 13, lineHeight: 1.7, opacity: 0.65 },
-      status: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, fontSize: 12, opacity: 0.65 },
+      label: { fontSize: F.body, fontWeight: 500 },
+      note: { margin: 0, fontSize: F.small, lineHeight: 1.7, opacity: 0.65 },
+      more: { fontSize: F.small, opacity: 0.8 },
+      summary: { cursor: 'pointer', width: 'fit-content' },
+      status: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, fontSize: F.small, opacity: 0.65 },
       reset: { marginLeft: 'auto' },
     }
+    function helpTree(nodes, key) {
+      return h('ul', { className: TREE_CLASS },
+        ...nodes.map((n, i) => typeof n === 'string'
+          ? h('li', { key: key + '-' + i }, n)
+          : h('li', { key: key + '-' + i }, h('span', { 'data-branch': '' }, n[0]), helpTree(n[1], key + '-' + i))))
+    }
+    // 默认折叠：一行提示负责扫读，结构化的说明按需展开。
+    const helpDetails = (key) => {
+      const lang = isZh() ? 'zh' : 'en'
+      const nodes = HELP[key]?.[lang]
+      return nodes === undefined ? null : h('details', { style: style.more, 'data-setting-help': key },
+        h('summary', { style: style.summary }, MORE[lang]),
+        helpTree(nodes, key))
+    }
+    const item = (label, hint, control, helpKey) => h('div', { style: style.row },
+      h('div', { style: style.field }, h('span', { style: style.label }, label), h('p', { style: style.note }, hint), helpDetails(helpKey)),
+      control)
     function SettingsPage(props) {
       const t = copy()
       if (props.view === 'summary') return t.summary
@@ -67,36 +261,30 @@ window.__ModuleLoader__.load({
       const [cleared, setCleared] = React.useState(undefined)
       const clearApprovals = () => { setCleared(undefined); Promise.resolve(props.clearRecycleApprovals()).then((ok) => setCleared(ok === true), () => setCleared(false)) }
       return h('div', { style: style.page, 'data-pwsh-settings': '' },
+        h('style', { key: 'tree-css' }, TREE_CSS),
         h('header', null, h('h2', { style: style.title }, t.title), h('p', { style: style.intro }, t.intro)),
         h(SettingsForm, { labels: t.form, state, onSave: props.save, onDiscard: props.discard },
           h('section', { style: style.section },
             h('h3', { style: style.group }, t.group),
-            h('div', { style: style.row },
-              h('div', { style: style.field }, h('span', { style: style.label }, t.label), h('p', { style: style.note }, t.hint)),
-              h(Switch, { label: t.label, checked: state.field.text === 'true', disabled, onChange: (value) => props.edit(FIELD, value ? 'true' : 'false') })),
+            item(t.label, hintOf('enforcePwshRun', state.field.text === 'true'),
+              h(Switch, { label: t.label, checked: state.field.text === 'true', disabled, onChange: (value) => props.edit(FIELD, value ? 'true' : 'false') }), 'enforcePwshRun'),
             h('div', { style: style.status, role: 'status' },
               h('span', null, state.accepted ? t.on : t.off),
               state.dirty ? h('span', null, t.pending) : null,
               state.field.overridden ? h(Button, { style: style.reset, variant: 'ghost', size: 'sm', disabled, onClick: () => props.resetField(FIELD) }, t.inherited) : null),
-            h('p', { style: style.note }, t.scope),
-            h('p', { style: style.note }, t.exceptions),
             h('h3', { style: style.group }, t.removal),
-            h('div', { style: style.row },
-              h('div', { style: style.field }, h('span', { style: style.label }, t.removalLabel), h('p', { style: style.note }, t.removalHint)),
-              h(Switch, { label: t.removalLabel, checked: state.removalField.text === 'true', disabled, onChange: (value) => props.edit(REMOVE, value ? 'true' : 'false') })),
+            item(t.removalLabel, hintOf('enforceFileRemoval', state.removalField.text === 'true'),
+              h(Switch, { label: t.removalLabel, checked: state.removalField.text === 'true', disabled, onChange: (value) => props.edit(REMOVE, value ? 'true' : 'false') }), 'enforceFileRemoval'),
             h('div', { style: style.status, role: 'status' },
               h('span', null, state.removalAccepted ? t.on : t.off),
               state.removalField.overridden ? h(Button, { style: style.reset, variant: 'ghost', size: 'sm', disabled, onClick: () => props.resetField(REMOVE) }, t.inherited) : null),
-            h('p', { style: style.note }, t.removalLimit),
-            h('div', { style: style.row },
-              h('div', { style: style.field }, h('span', { style: style.label }, t.recycleLabel), h('p', { style: style.note }, t.recycleHint)),
-              h(Switch, { label: t.recycleLabel, checked: state.recycleField.text === 'session', disabled, 'data-setting': RECYCLE, onChange: (value) => props.edit(RECYCLE, value ? 'session' : 'always') })),
+            item(t.recycleLabel, hintOf('recycleApproval', state.recycleField.text === 'session'),
+              h(Switch, { label: t.recycleLabel, checked: state.recycleField.text === 'session', disabled, 'data-setting': RECYCLE, onChange: (value) => props.edit(RECYCLE, value ? 'session' : 'always') }), 'recycleApproval'),
             h('div', { style: style.status, role: 'status' },
               h('span', null, state.recycleAccepted ? t.on : t.off),
               cleared === true ? h('span', null, t.recycleCleared) : cleared === false ? h('span', null, t.recycleClearFailed) : null,
               h(Button, { style: style.reset, variant: 'ghost', size: 'sm', disabled: !state.writable, 'data-action': 'clear-recycle-approvals', onClick: clearApprovals }, t.recycleClear),
-              state.recycleField.overridden ? h(Button, { variant: 'ghost', size: 'sm', disabled, onClick: () => props.resetField(RECYCLE) }, t.inherited) : null),
-            h('p', { style: style.note }, t.recycleCommand))))
+              state.recycleField.overridden ? h(Button, { variant: 'ghost', size: 'sm', disabled, onClick: () => props.resetField(RECYCLE) }, t.inherited) : null))))
     }
 
     // ---- SSH 会话标签页（对话上方，和 轨迹 / 上下文 / 费用 并列）----
@@ -131,7 +319,7 @@ window.__ModuleLoader__.load({
       const cell = { padding: '4px 8px', borderBottom: '1px solid var(--border, rgba(127,127,127,.2))', whiteSpace: 'nowrap' }
       return h('div', { style: { padding: 12, overflow: 'auto' } },
         error ? h('p', { style: { color: 'var(--danger, #c33)' } }, error) : null,
-        h('table', { style: { borderCollapse: 'collapse', width: '100%', fontSize: 13 } },
+        h('table', { style: { borderCollapse: 'collapse', width: '100%', fontSize: F.small } },
           h('thead', null, h('tr', null, [t.host, t.id, t.state, t.cwd, t.active, t.left, ''].map((label, i) => h('th', { key: i, style: { ...cell, textAlign: 'left' } }, label)))),
           h('tbody', null, rows.map((r) => {
             const dead = r.state === 'dead'
@@ -181,11 +369,8 @@ window.__ModuleLoader__.load({
         intro: '只有主机清单里的主机能被模型打开；审批名单里的主机每次操作都要人工确认。',
         group: '会话限额', hostsGroup: '主机清单', approvalGroup: '审批名单',
         enabled: '启用 SSH', on: '已启用', off: '已关闭', pending: '有尚未保存的修改',
-        enabledHint: '关闭后拒绝新建会话；已经开着的会话进入 draining，跑完当前命令后关闭。',
         idleMinutes: '空闲超时（分钟，0 关闭）', hardCapHours: '硬上限（小时，1–168）', globalMax: '全局会话上限（1–64）',
-        limits: '空闲只由 ssh_exec 计时；把限额改小要 5 分钟宽限才生效。',
         hosts: '主机清单（JSON）',
-        hostsHint: '每台主机一项。name 是模型点名用的别名，address 写 user@host 或 host；省略 user 时用本机登录名。清单外的主机一律拒绝。',
         hostsExample: '完整示例与字段说明', hostsFill: '填入示例', hostsFillHint: '示例只在清单为空时可以填入，填入后改成你自己的主机再保存。',
         hostsShort: '只要别名和地址时，可以写成简写：',
         hostsRecipes: '常见认证写法（每行是一台主机，复制进数组里改地址即可）：',
@@ -212,7 +397,6 @@ window.__ModuleLoader__.load({
           ['loadProfile', '是否加载登录 profile，默认 false'],
         ],
         approval: '审批名单（每行一条）',
-        approvalRules: 'IP、CIDR、主机名或 *.example.com，# 之后是注释。',
         approvalGate: '当前：名单内的主机在 ssh_open 与每条 ssh_exec 时都要人工批准，名单外自动放行；留空则全部放行。',
         approvalAllow: '当前：名单内的主机自动放行，名单外的主机在 ssh_open 与每条 ssh_exec 时都要人工批准；留空则全部要批准。',
         approvalInvert: '反转审批名单',
@@ -229,11 +413,8 @@ window.__ModuleLoader__.load({
         intro: 'Only hosts in the list can be opened; every operation on an approval-listed host asks for confirmation.',
         group: 'Session limits', hostsGroup: 'Hosts', approvalGroup: 'Approval list',
         enabled: 'Enable SSH', on: 'Enabled', off: 'Disabled', pending: 'Unsaved changes',
-        enabledHint: 'Turning this off refuses new sessions; open ones drain and close after the running command.',
         idleMinutes: 'Idle timeout (minutes, 0 disables)', hardCapHours: 'Hard cap (hours, 1–168)', globalMax: 'Global session limit (1–64)',
-        limits: 'Only ssh_exec counts as activity; shrinking a limit takes effect after a 5 minute grace period.',
         hosts: 'Hosts (JSON)',
-        hostsHint: 'One entry per host. name is the alias the model uses; address is user@host or host, and without a user the local login name is used. Hosts not in the list are refused.',
         hostsExample: 'Full example and field reference', hostsFill: 'Insert example', hostsFillHint: 'The example can only be inserted into an empty list; replace it with your own hosts before saving.',
         hostsShort: 'When you only need an alias and an address, the short form works too:',
         hostsRecipes: 'Common ways to authenticate (each line is one host; copy it into the array and change the address):',
@@ -260,7 +441,6 @@ window.__ModuleLoader__.load({
           ['loadProfile', 'load the login profile, default false'],
         ],
         approval: 'Approval list (one per line)',
-        approvalRules: 'IP, CIDR, host name or *.example.com; # starts a comment.',
         approvalGate: 'Now: listed hosts ask for approval on ssh_open and every ssh_exec, other hosts run without asking; an empty list gates nothing.',
         approvalAllow: 'Now: listed hosts run without asking, every other host asks for approval on ssh_open and every ssh_exec; an empty list gates everything.',
         approvalInvert: 'Invert the approval list',
@@ -289,7 +469,7 @@ window.__ModuleLoader__.load({
     ].map(([id, entry]) => [id, JSON.stringify(entry)])
     const SSH_HOSTS_SHORT_EXAMPLE = '{\n  "web": "deploy@web.example.com",\n  "db": "admin@192.0.2.10"\n}'
     const sshSettingsCopy = () => (document.documentElement.lang || navigator.language || 'en').toLowerCase().startsWith('zh') ? SSH_SETTINGS.zh : SSH_SETTINGS.en
-    const inputStyle = { padding: '5px 8px', fontSize: 13, boxSizing: 'border-box', color: 'inherit', background: 'transparent', border: '1px solid var(--border, rgba(127,127,127,.4))', borderRadius: 6, fontFamily: 'inherit' }
+    const inputStyle = { padding: '5px 8px', fontSize: F.body, boxSizing: 'border-box', color: 'inherit', background: 'transparent', border: '1px solid var(--border, rgba(127,127,127,.4))', borderRadius: 6, fontFamily: 'inherit' }
     function SshSettingsPage(props) {
       const t = sshSettingsCopy()
       if (props.view === 'summary') return t.summary
@@ -299,23 +479,24 @@ window.__ModuleLoader__.load({
       // 两段说明都跟着开关走（含未保存的修改），默认关闭时不会再出现自相矛盾的文案。
       const inverted = field('approvalListInvert').text === 'true'
       const hostsEmpty = ['', '[]', '{}'].includes(field('hosts').text.replace(/\s+/g, ''))
-      const codeStyle = { margin: 0, padding: '6px 8px', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12, whiteSpace: 'pre', overflowX: 'auto', border: '1px solid var(--border, rgba(127,127,127,.4))', borderRadius: 6 }
+      const codeStyle = { margin: 0, padding: '6px 8px', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: F.code, whiteSpace: 'pre', overflowX: 'auto', border: '1px solid var(--border, rgba(127,127,127,.4))', borderRadius: 6 }
       const number = (name, label) => h('div', { style: style.row },
-        h('div', { style: style.field }, h('span', { style: style.label }, label)),
+        h('div', { style: style.field }, h('span', { style: style.label }, label), h('p', { style: style.note }, numberHint(name, field(name).text)), helpDetails('ssh.' + name)),
         h('input', { type: 'text', inputMode: 'numeric', value: field(name).text, disabled, spellCheck: false, onChange: (event) => props.edit(name, event.target.value), style: { ...inputStyle, width: 120 } }))
       const area = (name, label, hint, rows, invalid = t.invalid) => h('div', { style: { display: 'grid', gap: 6 } },
         h('span', { style: style.label }, label),
         h('textarea', { rows, value: field(name).text, disabled, spellCheck: false, onChange: (event) => props.edit(name, event.target.value), style: { ...inputStyle, width: '100%', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', resize: 'vertical' } }),
         h('p', { style: style.note }, hint),
-        field(name).invalid ? h('p', { style: { ...style.note, color: 'var(--danger, #c33)' } }, invalid) : null)
+        field(name).invalid ? h('p', { style: { ...style.note, color: 'var(--danger, #c33)' } }, invalid) : null,
+        helpDetails('ssh.' + name))
       return h('div', { style: style.page, 'data-ssh-settings': '' },
+        h('style', { key: 'tree-css' }, TREE_CSS),
         h('header', null, h('h2', { style: style.title }, t.title), h('p', { style: style.intro }, t.intro)),
         h(SettingsForm, { labels: t.form, state, onSave: props.save, onDiscard: props.discard },
           h('section', { style: style.section },
             h('h3', { style: style.group }, t.group),
-            h('div', { style: style.row },
-              h('div', { style: style.field }, h('span', { style: style.label }, t.enabled), h('p', { style: style.note }, t.enabledHint)),
-              h(Switch, { label: t.enabled, checked: field('enabled').text === 'true', disabled, 'data-setting': 'enabled', onChange: (value) => props.edit('enabled', value ? 'true' : 'false') })),
+            item(t.enabled, hintOf('ssh.enabled', field('enabled').text === 'true'),
+              h(Switch, { label: t.enabled, checked: field('enabled').text === 'true', disabled, 'data-setting': 'enabled', onChange: (value) => props.edit('enabled', value ? 'true' : 'false') }), 'ssh.enabled'),
             h('div', { style: style.status, role: 'status' },
               h('span', null, state.enabled ? t.on : t.off),
               state.dirty ? h('span', null, t.pending) : null,
@@ -323,9 +504,8 @@ window.__ModuleLoader__.load({
             number('idleMinutes', t.idleMinutes),
             number('hardCapHours', t.hardCapHours),
             number('globalMax', t.globalMax),
-            h('p', { style: style.note }, t.limits),
             h('h3', { style: style.group }, t.hostsGroup),
-            area('hosts', t.hosts, t.hostsHint, 8, t.hostsInvalid),
+            area('hosts', t.hosts, hostsLine(), 8, t.hostsInvalid),
             h('details', { style: { ...style.note, display: 'grid', gap: 6 }, 'data-ssh-hosts-example': '' },
               h('summary', { style: { cursor: 'pointer' } }, t.hostsExample),
               h('pre', { style: codeStyle }, SSH_HOSTS_EXAMPLE),
@@ -343,10 +523,9 @@ window.__ModuleLoader__.load({
               h('span', null, t.hostsShort),
               h('pre', { style: codeStyle }, SSH_HOSTS_SHORT_EXAMPLE)),
             h('h3', { style: style.group }, t.approvalGroup),
-            h('div', { style: style.row },
-              h('div', { style: style.field }, h('span', { style: style.label }, t.approvalInvert), h('p', { style: style.note }, inverted ? t.approvalInvertOn : t.approvalInvertOff)),
-              h(Switch, { label: t.approvalInvert, checked: inverted, disabled, 'data-setting': 'approvalListInvert', onChange: (value) => props.edit('approvalListInvert', value ? 'true' : 'false') })),
-            area('approvalList', t.approval, t.approvalRules + ' ' + (inverted ? t.approvalAllow : t.approvalGate), 4),
+            item(t.approvalInvert, inverted ? t.approvalInvertOn : t.approvalInvertOff,
+              h(Switch, { label: t.approvalInvert, checked: inverted, disabled, 'data-setting': 'approvalListInvert', onChange: (value) => props.edit('approvalListInvert', value ? 'true' : 'false') }), 'ssh.approvalListInvert'),
+            area('approvalList', t.approval, inverted ? t.approvalAllow : t.approvalGate, 4),
             h('p', { style: style.note }, t.scope))))
     }
     // hosts 在 Config 里是数组（也接受 JSON 文本）；表单还接受紧凑的别名映射：

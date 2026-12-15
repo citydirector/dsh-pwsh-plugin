@@ -11,6 +11,7 @@ import { importFromDsh, SKIP_HINT } from './support.mjs'
 
 const localRequire = createRequire(import.meta.url)
 const React = localRequire('react')
+const { renderToStaticMarkup } = localRequire('react-dom/server')
 // 分发运行时不带 UI 的开发依赖；测试从本项目解析这些 peer。
 const peers = new Map(['immer', 'clsx', 'react', 'react/jsx-runtime', 'react-dom/client', 'zustand', 'zustand/vanilla', 'zustand/middleware', 'zustand/shallow', 'zustand/traditional'].map(name => [name, pathToFileURL(localRequire.resolve(name)).href]))
 const resolver = registerHooks({ resolve(specifier, context, next) {
@@ -94,11 +95,12 @@ const scope = {
   },
 }
 let client, slots = [], observerCallback, watchStopped = false
+const doc = { documentElement: { lang: 'zh-CN' } }
 const { SettingsFormModel, settingsNumberField, settingsTextField } = modelModule
 const Switch = () => {}
 vm.runInNewContext(readFileSync(new URL('../client/index.js', import.meta.url), 'utf8'), {
-  window: { __ModuleLoader__: { load({ factory }) { client = factory(name => name === 'react' ? React : { SettingsFormModel, SettingsForm() {}, Switch, Button() {}, settingsNumberField, settingsTextField }) } } },
-  document: { documentElement: { lang: 'zh-CN' } }, navigator: { language: 'zh-CN' },
+  window: { __ModuleLoader__: { load({ factory }) { client = factory(name => name === 'react' ? React : { SettingsFormModel, SettingsForm({ children }) { return children }, Switch, Button() {}, settingsNumberField, settingsTextField }) } } },
+  document: doc, navigator: { language: 'zh-CN' },
   MutationObserver: class { constructor(fn) { observerCallback = fn } observe() {} disconnect() { watchStopped = true } },
 })
 const uiEffects = []
@@ -219,6 +221,29 @@ try {
   check('ssh-invert-edit-is-staged', () => assert(sshState().dirty && sshConfig.approvalListInvert.get() === false))
   sshProps.save(); await waitSshSaved()
   check('ssh-invert-save-lands-in-live-config', () => assert.equal(sshConfig.approvalListInvert.get(), true))
+  // 设置页自绘文字跟随宿主对话字号，说明画成树；界面语言变化后条目和页面文字一起切换。
+  const renderPages = () => [
+    renderToStaticMarkup(React.createElement(section().Component, { view: 'page', usePwshSettings: select => select(state()), ...props })),
+    renderToStaticMarkup(React.createElement(section('ssh').Component, { view: 'page', useSshSettings: select => select(sshState()), ...sshProps })),
+  ]
+  check('pages-draw-details-as-tree-and-follow-conversation-font-size', () => {
+    for (const html of renderPages()) {
+      assert.equal(html.match(/<style>/g).length, 1)
+      assert(html.includes('.dsh-pwsh-plugin-tree li::before'))
+      assert(html.includes('<details') && html.includes('说明与建议'))
+      assert(/<ul class="dsh-pwsh-plugin-tree"><li><span data-branch="">作用<\/span><ul class="dsh-pwsh-plugin-tree"><li>/.test(html))
+      assert(!/font-size:\d+px/.test(html), 'no fixed pixel font sizes')
+      assert(html.includes('font-size:var(--dsh-content-font-size, 14px)'))
+      assert(html.includes('font-size:var(--dsh-content-font-size-secondary, 13px)'))
+    }
+  })
+  check('language-change-switches-entries-and-page-text', () => {
+    doc.documentElement.lang = 'en-US'; observerCallback()
+    assert.equal(section().options.label, 'pwsh settings')
+    for (const html of renderPages()) assert(html.includes('Details and advice') && html.includes('What it does') && !html.includes('说明与建议'))
+    doc.documentElement.lang = 'zh-CN'; observerCallback()
+    assert.equal(section().options.label, 'pwsh 设置')
+  })
   writable = false; for (const fn of listeners) fn()
   props.edit('enforcePwshRun', 'false'); props.save(); await waitSaved()
   check('read-only-form-does-not-save', () => assert(config.enforcePwshRun.get()))
