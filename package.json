@@ -12,7 +12,7 @@
     "pwsh",
     "persistent-session"
   ],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/citydirector/dsh-pwsh-plugin.git"
@@ -40,7 +40,8 @@
     "README.zh-CN.md",
     "FINDINGS.md",
     "LICENSE",
-    ".mailmap"
+    ".mailmap",
+    "NOTICE"
   ],
   "main": "./plugin/index.mjs",
   "dsh": {

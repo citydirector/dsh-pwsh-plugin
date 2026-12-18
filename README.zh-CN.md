@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文**
 
-[![npm](https://img.shields.io/npm/v/dsh-pwsh-plugin)](https://www.npmjs.com/package/dsh-pwsh-plugin) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![npm](https://img.shields.io/npm/v/dsh-pwsh-plugin)](https://www.npmjs.com/package/dsh-pwsh-plugin) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 为 DeepSeek Harness 提供 PowerShell 会话、可选的工具护栏和文件删除确认。
 
@@ -185,4 +185,4 @@ git push --atomic origin main <tag>
 
 ## 许可证
 
-[MIT](LICENSE)
+[Apache License 2.0](LICENSE)，另见 [NOTICE](NOTICE)。改用 Apache 之前的版本和提交仍可按 MIT 协议使用。
