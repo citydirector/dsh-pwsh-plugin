@@ -1,13 +1,13 @@
 // 使用宿主的 Schema、SettingsForms 和表单模型验证保存与运行态路由。
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { createRequire, registerHooks } from 'node:module'
+import { createRequire, registerHooks, stripTypeScriptTypes } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import { Config, apply } from '../plugin/index.mjs'
 import { Config as SshConfig } from '../plugin/ssh/index.mjs'
-import { importFromDsh, SKIP_HINT } from './support.mjs'
+import { importFromDsh, moduleRoots, SKIP_HINT } from './support.mjs'
 
 const localRequire = createRequire(import.meta.url)
 const React = localRequire('react')
@@ -17,10 +17,23 @@ const peers = new Map(['immer', 'clsx', 'react', 'react/jsx-runtime', 'react-dom
 const resolver = registerHooks({ resolve(specifier, context, next) {
   return next(peers.get(specifier) ?? specifier, context)
 } })
+// Desktop archives can ship the form source without the compiled type tree.
+async function loadFormModel() {
+  const compiled = await importFromDsh('dsh-client-ui-primitives/lib/types/settings-form/form-model.js')
+  if (compiled) return compiled
+  for (const root of moduleRoots) {
+    const path = resolve(root, 'dsh-client-ui-primitives/src/client/settings-form/form-model.ts')
+    if (!existsSync(path)) continue
+    const store = '@deepseek-ai/dsh-client-store'
+    peers.set(store, pathToFileURL(localRequire.resolve(store)).href)
+    const source = stripTypeScriptTypes(readFileSync(path, 'utf8'), { mode: 'transform' })
+    return import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+  }
+}
 const [cordis, settingsModule, cosmos, local, modelModule] = await Promise.all([
   importFromDsh('cordis/lib/index.js'), importFromDsh('dsh-settings/lib/index.js'),
   importFromDsh('cosmokit/lib/index.js'), importFromDsh('dsh-subprocess-local/lib/index.js'),
-  importFromDsh('dsh-client-ui-primitives/lib/types/settings-form/form-model.js').then(async value => { if (value) return value; if (process.env.DSH_MODULES) return import(pathToFileURL(process.env.DSH_MODULES + '/dsh-client-ui-primitives/lib/types/settings-form/form-model.js').href); return value }),
+  loadFormModel(),
 ])
 if ([cordis, settingsModule, cosmos, local, modelModule].some(v => v === undefined)) {
   console.log(SKIP_HINT); console.log('Unavailable: ' + ['cordis', 'settings', 'cosmokit', 'subprocess', 'form-model'].filter((_, i) => [cordis, settingsModule, cosmos, local, modelModule][i] === undefined).join(', ')); process.exit(1)

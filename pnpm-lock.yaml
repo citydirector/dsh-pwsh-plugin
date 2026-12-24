@@ -12,6 +12,9 @@ importers:
         specifier: ^3.19.0
         version: 3.19.0
     devDependencies:
+      '@deepseek-ai/dsh-client-store':
+        specifier: 0.4.0-alpha.1
+        version: 0.4.0-alpha.1
       clsx:
         specifier: 2.1.1
         version: 2.1.1
@@ -32,6 +35,11 @@ packages:
 
   '@deepseek-ai/cosmokit@1.9.0':
     resolution: {integrity: sha512-5O1S53mZiJyZYcvxxD0Qv1EY7qFPSxbGyD8CbVK6gw7W9FvcXZj2YIX1ZkOqyQQ3Xt2rFkZDHJv0+V3Zmmp8CA==}
+
+  '@deepseek-ai/dsh-client-store@0.4.0-alpha.1':
+    resolution: {integrity: sha512-LNspXUXRQtXd5rAnEaa0SRnkFdsLCntdFAWhLZWD2K485u6elSPGkF7NSAQK0YzYP8innz1m9NQDtP5k/NEO8A==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.2-alpha.3
 
   '@deepseek-ai/schemastery@3.19.0':
     resolution: {integrity: sha512-bDXoYQa7ghAhmdYD5VPlzKxEzJV/aKkz5l4V5h1u06z8GAPN1ROewSjvR9WiXhpa52E9fng8lpH5QdCRIQgnyQ==}
@@ -81,6 +89,8 @@ packages:
 snapshots:
 
   '@deepseek-ai/cosmokit@1.9.0': {}
+
+  '@deepseek-ai/dsh-client-store@0.4.0-alpha.1': {}
 
   '@deepseek-ai/schemastery@3.19.0':
     dependencies:

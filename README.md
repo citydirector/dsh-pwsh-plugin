@@ -18,7 +18,7 @@ PowerShell sessions, optional tool guards and planned file removal for DeepSeek 
 
 ## Install
 
-Requires **PowerShell 7** and a compatible **DSH 0.2.x or 0.3.x** host with settings and tool-guard support. The Windows Bash feature also needs WSL.
+Requires **PowerShell 7** and a compatible **DSH 0.2.x, 0.3.x, or 0.4.0 pre-release up to 0.4.0-rc.1** host with settings and tool-guard support. The Windows Bash feature also needs WSL.
 
 Verified against **DSH 0.2.2-rc.3** (desktop). The bundle registers no HTTP, WebSocket or static route, so the host's admission and peer-authentication contract does not apply. The client half uses the `settings.section` and `plugins.row.config` slots, plus a `conversation.view` tab for SSH sessions that reads a session projection and acts through the host's `remote.commands` channel (no route of its own), and declares `@deepseek-ai/dsh-client-ui-settings` and `@deepseek-ai/dsh-client-ui-primitives` in `dsh.client.inject`.
 
