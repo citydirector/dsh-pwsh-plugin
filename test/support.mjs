@@ -74,3 +74,24 @@ export function toWslPath(winPath) {
   if (match === null) return undefined
   return '/mnt/' + match[1].toLowerCase() + '/' + match[2].replaceAll('\\', '/')
 }
+
+/** Exercise real host dispatch on both executor-based and registry-based DSH. */
+export async function toolExecutor(ctx, mode) {
+  const legacy = await importFromDsh(`dsh-tool-executor-${mode}/lib/index.js`)
+  const Executor = mode === 'native' ? legacy?.NativeToolExecutor : legacy?.PtcExecutor
+  if (Executor) return new Executor(ctx)
+
+  const current = await importFromDsh(`dsh-tool-registry-${mode}/lib/index.js`)
+  if (!current || typeof ctx.tools.setRoot !== 'function' || typeof ctx.tools.execute !== 'function') {
+    throw new Error(`The DSH runtime has no usable ${mode} tool dispatcher`)
+  }
+  const root = mode === 'native' ? new current.NativeToolRegistry()
+    : new current.PtcToolRegistry(ctx, { name: 'run_code', host: 'bound' })
+  // Both modes run in the same test context. Only one root can be mounted at a time.
+  return {
+    async execute(input) {
+      const dispose = ctx.tools.setRoot(root)
+      try { return await ctx.tools.execute(input) } finally { dispose() }
+    },
+  }
+}

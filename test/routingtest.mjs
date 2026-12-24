@@ -1,7 +1,7 @@
 // 用真实 ToolsService / 原生与 PTC 调度器确认拒绝发生在工具正文之前。
 import assert from 'node:assert/strict'
 import { apply } from '../plugin/index.mjs'
-import { importFromDsh, SKIP_HINT } from './support.mjs'
+import { importFromDsh, SKIP_HINT, toolExecutor } from './support.mjs'
 
 let pass = 0
 function check(name, fn) {
@@ -32,17 +32,14 @@ check('enabled-refuses-old-host', () => assert.throws(() => mount({ enforcePwshR
 check('rejects-string-boolean', () => assert.throws(() => mount({ enforcePwshRun: 'true' }), /must be a boolean/))
 check('rejects-null-boolean', () => assert.throws(() => mount({ enforcePwshRun: null }), /must be a boolean/))
 
-const [cordis, toolsModule, nativeModule, ptcModule] = await Promise.all([
+const [cordis, toolsModule] = await Promise.all([
   importFromDsh('cordis/lib/index.js'), importFromDsh('dsh-tools/lib/index.js'),
-  importFromDsh('dsh-tool-executor-native/lib/index.js'), importFromDsh('dsh-tool-executor-ptc/lib/index.js'),
 ])
-if ([cordis, toolsModule, nativeModule, ptcModule].some((value) => value === undefined)) {
+if ([cordis, toolsModule].some((value) => value === undefined)) {
   console.log(SKIP_HINT)
 } else {
   const { Context } = cordis
   const { ToolsService, defineTool } = toolsModule
-  const { NativeToolExecutor } = nativeModule
-  const { PtcExecutor } = ptcModule
   const ctx = new Context()
   ctx.provide('systemPrompt', { tools() { return () => {} }, getSectionOrder() { return 0 } })
   new ToolsService(ctx)
@@ -67,7 +64,7 @@ if ([cordis, toolsModule, nativeModule, ptcModule].some((value) => value === und
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
     execute() { return 'other-entry' },
   }))
-  const native = new NativeToolExecutor(ctx)
+  const native = await toolExecutor(ctx, 'native')
   let sequence = 0
   const call = async (name = 'pwsh', args = {}, agent = agents.write, executor = native) => {
     const result = await executor.execute({
@@ -160,7 +157,7 @@ if ([cordis, toolsModule, nativeModule, ptcModule].some((value) => value === und
       },
       async release() {},
     })
-    const ptc = new PtcExecutor(ctx)
+    const ptc = await toolExecutor(ctx, 'ptc')
     const ptcBefore = nativeCalls.length
     result = await call('run_code', { code: 'try { await tools.pwsh({command:"must not run"}); return "unexpected" } catch (e) { return e.message }', description: 'Exercise guarded nested native call' }, agents.write, ptc)
     check('ptc-sdk-call-is-blocked-before-native-body', () => assert(!result.isError && /enforcePwshRun/.test(text(result)) && nativeCalls.length === ptcBefore, JSON.stringify(result)))

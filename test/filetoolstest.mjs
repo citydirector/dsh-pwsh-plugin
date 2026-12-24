@@ -3,11 +3,11 @@ import {mkdirSync,writeFileSync,existsSync,readFileSync,renameSync,symlinkSync} 
 import {resolve,join} from 'node:path'
 import {installFileTools,fileBackend,assertRemovable} from '../plugin/file-tools.mjs'
 import {deletionCommand,installDeletionGuard} from '../plugin/deletion-guard.mjs'
-import {importFromDsh} from './support.mjs'
+import {importFromDsh,toolExecutor} from './support.mjs'
 import {spawn,spawnSync} from 'node:child_process'
 const cordis=await importFromDsh('cordis/lib/index.js'), local=await importFromDsh('dsh-subprocess-local/lib/index.js'), sandboxModule=await importFromDsh('dsh-sandbox-local/lib/index.js')
 if(!cordis||!local||!sandboxModule)throw Error('Real DSH runtime is required for deletion tests.')
-const [toolModule,nativeModule]=await Promise.all([importFromDsh('dsh-tools/lib/index.js'),importFromDsh('dsh-tool-executor-native/lib/index.js')])
+const toolModule=await importFromDsh('dsh-tools/lib/index.js')
 const boot=new cordis.Context();boot.provide('systemPrompt',{tools(){return()=>{}},getSectionOrder(){return 0}});new toolModule.ToolsService(boot)
 boot.plugin(sandboxModule.default??sandboxModule,{});await new Promise(r=>setTimeout(r,600))
 const subprocess=new local.LocalSubprocessRuntime(boot)
@@ -21,7 +21,7 @@ const ctx={subprocess,tools:{register(def){tools.set(def.name,def);const d=boot.
 const fileConfig={pwshPath:process.env.PWSH_BIN??'pwsh',recycleApproval:'always'}
 installFileTools(ctx,fileConfig,policy)
 const exec={agent:{ctx:boot,session:{id:'files-test',header:{cwd:root},append(){}}},callId:'test-removal'}
-const native=new nativeModule.NativeToolExecutor(boot)
+const native=await toolExecutor(boot,'native')
 let seq=0
 const dispatch=async(name,args)=>{const r=await native.execute({agent:exec.agent,signal:new AbortController().signal,calls:[{type:'tool-call',id:'file-native-'+(++seq),name,arguments:JSON.stringify(args)}]});return r.results[0].result}
 const call=async(name,args,e=exec)=>JSON.parse((await tools.get(name).execute(args,e)).text)
@@ -55,7 +55,6 @@ try {
  check('cjk-path-plan-keeps-exact-names',()=>assert(cjkPlan.targets[0]===cjkDir&&cjkPlan.entries.some(e=>e.path===cjkFile)))
  await remove(cjkPlan.planId);check('cjk-path-recycled',()=>assert(!existsSync(cjkDir)))
  // 每次 PTC 程序各自绑定 SDK，计划跨程序调用仍归属于同一真实会话。
- const {PtcExecutor}=await importFromDsh('dsh-tool-executor-ptc/lib/index.js')
  const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor
  boot.provide('workingDirectory',{async ensure(){return root}})
  boot.provide('ptcRuntime',{
@@ -70,7 +69,7 @@ try {
   },
   async release(){},
  })
- const ptc=new PtcExecutor(boot)
+ const ptc=await toolExecutor(boot,'ptc')
  const ptcCall=async args=>{
   const out=await ptc.execute({agent:exec.agent,signal:new AbortController().signal,calls:[{type:'tool-call',id:'file-ptc-'+(++seq),name:'run_code',arguments:JSON.stringify({code:'return (await tools.file_remove('+JSON.stringify(args)+')).text',description:'Exercise fixed removal plan across PTC programs'})}]})
   const result=out.results[0].result;assert(!result.isError,JSON.stringify(result))
